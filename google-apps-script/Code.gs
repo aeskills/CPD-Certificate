@@ -1,0 +1,311 @@
+/**
+ * Google Apps Script — CPD Certificate Generation Portal Response Logger
+ *
+ * SETUP INSTRUCTIONS:
+ * 1. Open your Google Sheet where you want teacher responses saved.
+ * 2. Go to Extensions -> Apps Script.
+ * 3. Delete any existing code in Code.gs and paste this entire file.
+ * 4. Click Save (Ctrl+S), then click Deploy -> New deployment.
+ *    (If already deployed earlier, click Deploy -> Manage deployments -> Edit -> New version -> Deploy)
+ * 5. Select type: "Web app"
+ *      - Execute as: Me (your account)
+ *      - Who has access: Anyone
+ * 6. Copy the Web App URL (ends with /exec) and paste it into GOOGLE_SCRIPT_URL in js/script.js.
+ */
+
+const SHEET_NAME = "CPD Responses";
+const TIMEZONE = "Asia/Kolkata";
+
+const HEADERS = [
+  "Timestamp (IST)",
+  "Name of Educator",
+  "School Name",
+  "Personal Email ID",
+  "Grades Taught",
+  "Consent Given",
+  "Completed CPDs Count",
+  "Completed CPD Sessions",
+  "S1 CPD 1 Link (NEP 2020 & SDGs)",
+  "S1 CPD 2 Link (Classroom Planning)",
+  "S1 CPD 3 Link (Socio-Emotional Learning)",
+  "S2 CPD 1 Link (Creative Thinking & AI)",
+  "S2 CPD 2 Link (SEL 2.0 & AI)",
+  "Best Practices (Optional)",
+  "Gallery Link (Optional)",
+  "Certificate Downloaded",
+  "Downloaded CPD Certificates"
+];
+
+const DOWNLOAD_STATUS_COL = 16; // Column P ("Certificate Downloaded": YES Green / NO Yellow)
+const DOWNLOAD_LIST_COL = 17;   // Column Q ("Downloaded CPD Certificates": e.g. SERIES 1 CPD 1, SERIES 2 CPD 1)
+
+/**
+ * Applies Green (YES) and Yellow (NO) conditional formatting rules on the
+ * "Certificate Downloaded" column.
+ */
+function ensureDownloadConditionalFormatting_(sheet) {
+  const colRange = sheet.getRange(2, DOWNLOAD_STATUS_COL, Math.max(sheet.getMaxRows() - 1, 999), 1);
+
+  const yesRule = SpreadsheetApp.newConditionalFormatRule()
+    .whenTextEqualTo("YES")
+    .setBackground("#dcfce7")
+    .setFontColor("#166534")
+    .setBold(true)
+    .setRanges([colRange])
+    .build();
+
+  const noRule = SpreadsheetApp.newConditionalFormatRule()
+    .whenTextEqualTo("NO")
+    .setBackground("#fef9c3")
+    .setFontColor("#854d0e")
+    .setBold(true)
+    .setRanges([colRange])
+    .build();
+
+  const existing = sheet.getConditionalFormatRules().filter(function (rule) {
+    const ranges = rule.getRanges();
+    return !ranges.some(function (r) {
+      return r.getColumn() === DOWNLOAD_STATUS_COL;
+    });
+  });
+
+  existing.push(yesRule, noRule);
+  sheet.setConditionalFormatRules(existing);
+}
+
+/**
+ * Styles an individual Certificate Downloaded cell (Green for YES, Yellow for NO).
+ */
+function styleDownloadStatusCell_(cell, isDownloaded) {
+  cell
+    .setValue(isDownloaded ? "YES" : "NO")
+    .setHorizontalAlignment("center")
+    .setVerticalAlignment("middle")
+    .setFontWeight("bold")
+    .setBackground(isDownloaded ? "#dcfce7" : "#fef9c3")
+    .setFontColor(isDownloaded ? "#166534" : "#854d0e");
+}
+
+/**
+ * Merges newly downloaded CPD names with any already recorded in Column Q without duplicates.
+ */
+function mergeDownloadedList_(existingText, incomingList) {
+  const items = [];
+  const seen = {};
+
+  function addItem(label) {
+    const clean = String(label || "").trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (!seen[key]) {
+      seen[key] = true;
+      items.push(clean);
+    }
+  }
+
+  if (existingText) {
+    String(existingText).split(",").forEach(addItem);
+  }
+
+  if (Array.isArray(incomingList)) {
+    incomingList.forEach(addItem);
+  } else if (incomingList) {
+    String(incomingList).split(",").forEach(addItem);
+  }
+
+  return items.join(", ");
+}
+
+/**
+ * Ensures the target sheet exists with formatted header row and conditional formatting.
+ */
+function getOrCreateSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(SHEET_NAME);
+
+  if (!sheet) {
+    sheet = ss.insertSheet(SHEET_NAME);
+  }
+
+  const widths = [170, 200, 240, 220, 200, 110, 120, 230, 260, 260, 260, 260, 260, 280, 240, 165, 250];
+
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(HEADERS);
+    const headerRange = sheet.getRange(1, 1, 1, HEADERS.length);
+    headerRange
+      .setFontWeight("bold")
+      .setFontColor("#ffffff")
+      .setBackground("#b91c1c")
+      .setHorizontalAlignment("center")
+      .setVerticalAlignment("middle")
+      .setWrap(true);
+    sheet.setFrozenRows(1);
+    sheet.setRowHeight(1, 34);
+
+    widths.forEach(function (w, idx) {
+      sheet.setColumnWidth(idx + 1, w);
+    });
+
+    ensureDownloadConditionalFormatting_(sheet);
+  } else if (sheet.getLastColumn() < HEADERS.length) {
+    // Upgrade existing sheet cleanly by adding any missing trailing headers
+    for (var col = sheet.getLastColumn() + 1; col <= HEADERS.length; col++) {
+      const cell = sheet.getRange(1, col);
+      cell
+        .setValue(HEADERS[col - 1])
+        .setFontWeight("bold")
+        .setFontColor("#ffffff")
+        .setBackground("#b91c1c")
+        .setHorizontalAlignment("center")
+        .setVerticalAlignment("middle")
+        .setWrap(true);
+      sheet.setColumnWidth(col, widths[col - 1] || 200);
+    }
+    ensureDownloadConditionalFormatting_(sheet);
+  }
+
+  return sheet;
+}
+
+/**
+ * Health check endpoint — open Web App URL in a browser to verify deployment.
+ */
+function doGet() {
+  return ContentService.createTextOutput(
+    JSON.stringify({
+      status: "ok",
+      service: "CPD Certificate Portal Response Logger",
+      sheet: SHEET_NAME,
+      timestamp: Utilities.formatDate(new Date(), TIMEZONE, "dd-MM-yyyy hh:mm:ss a")
+    })
+  ).setMimeType(ContentService.MimeType.JSON);
+}
+
+/**
+ * Handles two actions from the portal:
+ *  - "submit" (default): Appends a new timestamped row with Certificate Downloaded = "NO" (Yellow)
+ *  - "downloaded": Finds the teacher's latest matching row (by Email + Name), sets
+ *                  Certificate Downloaded = "YES" (Green), and records which exact CPD
+ *                  certificate(s) were downloaded in "Downloaded CPD Certificates".
+ */
+function doPost(e) {
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(15000);
+
+    var data = {};
+    if (e && e.postData && e.postData.contents) {
+      try {
+        data = JSON.parse(e.postData.contents);
+      } catch (parseErr) {
+        data = e.parameter || {};
+      }
+    } else if (e && e.parameter) {
+      data = e.parameter;
+    }
+
+    const sheet = getOrCreateSheet_();
+    const action = String(data.action || "submit").toLowerCase();
+
+    // Update latest matching row when teacher clicks Download Certificate or Download All
+    if (action === "downloaded") {
+      const targetEmail = String(data.email || "").trim().toLowerCase();
+      const targetName = String(data.name || "").trim().toLowerCase();
+      const lastRow = sheet.getLastRow();
+
+      if (lastRow >= 2 && (targetEmail || targetName)) {
+        const rows = sheet.getRange(2, 2, lastRow - 1, 3).getValues(); // Cols B (Name), C (School), D (Email)
+        for (var i = rows.length - 1; i >= 0; i--) {
+          const rowName = String(rows[i][0] || "").trim().toLowerCase();
+          const rowEmail = String(rows[i][2] || "").trim().toLowerCase();
+          const emailMatch = targetEmail && rowEmail === targetEmail;
+          const nameMatch = targetName && rowName === targetName;
+
+          if ((targetEmail && targetName && emailMatch && nameMatch) || (!targetName && emailMatch) || (!targetEmail && nameMatch)) {
+            const matchedRowNum = i + 2;
+            const statusCell = sheet.getRange(matchedRowNum, DOWNLOAD_STATUS_COL);
+            const listCell = sheet.getRange(matchedRowNum, DOWNLOAD_LIST_COL);
+
+            styleDownloadStatusCell_(statusCell, true);
+            const merged = mergeDownloadedList_(listCell.getValue(), data.downloadedCpds);
+            listCell.setValue(merged).setVerticalAlignment("middle").setWrap(true);
+
+            return ContentService.createTextOutput(
+              JSON.stringify({
+                status: "updated",
+                certificateDownloaded: "YES",
+                downloadedCpds: merged,
+                rowNumber: matchedRowNum
+              })
+            ).setMimeType(ContentService.MimeType.JSON);
+          }
+        }
+      }
+
+      return ContentService.createTextOutput(
+        JSON.stringify({
+          status: "not_found",
+          message: "No matching submission row found to mark as downloaded."
+        })
+      ).setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // Default action: "submit" — append new timestamped row with Certificate Downloaded = "NO" (Yellow)
+    const timestamp = Utilities.formatDate(new Date(), TIMEZONE, "dd-MM-yyyy hh:mm:ss a");
+    const links = data.links || {};
+
+    const gradesValue = Array.isArray(data.grades)
+      ? data.grades.join(", ")
+      : String(data.grades || "");
+
+    const completedList = Array.isArray(data.completedCpds)
+      ? data.completedCpds.join(", ")
+      : String(data.completedCpds || "");
+
+    const isDownloaded = Boolean(data.certificateDownloaded);
+    const downloadedList = mergeDownloadedList_("", data.downloadedCpds);
+
+    const row = [
+      timestamp,
+      String(data.name || "").trim(),
+      String(data.school || "").trim(),
+      String(data.email || "").trim(),
+      gradesValue,
+      data.consent ? "Yes" : "No",
+      Number(data.completedCount || 0),
+      completedList,
+      String(links["s1-cpd1"] || data.s1Cpd1Link || "").trim(),
+      String(links["s1-cpd2"] || data.s1Cpd2Link || "").trim(),
+      String(links["s1-cpd3"] || data.s1Cpd3Link || "").trim(),
+      String(links["s2-cpd1"] || data.s2Cpd1Link || "").trim(),
+      String(links["s2-cpd2"] || data.s2Cpd2Link || "").trim(),
+      String(data.bestPractices || "").trim(),
+      String(data.gallery || "").trim(),
+      isDownloaded ? "YES" : "NO",
+      downloadedList
+    ];
+
+    sheet.appendRow(row);
+    const newRowNum = sheet.getLastRow();
+    styleDownloadStatusCell_(sheet.getRange(newRowNum, DOWNLOAD_STATUS_COL), isDownloaded);
+
+    return ContentService.createTextOutput(
+      JSON.stringify({
+        status: "success",
+        timestamp: timestamp,
+        certificateDownloaded: isDownloaded ? "YES" : "NO",
+        downloadedCpds: downloadedList,
+        rowNumber: newRowNum
+      })
+    ).setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService.createTextOutput(
+      JSON.stringify({
+        status: "error",
+        message: err && err.message ? err.message : String(err)
+      })
+    ).setMimeType(ContentService.MimeType.JSON);
+  } finally {
+    lock.releaseLock();
+  }
+}

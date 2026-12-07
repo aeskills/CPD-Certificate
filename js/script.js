@@ -49,22 +49,24 @@ const CERT_LAYOUT = {
   },
   datetime: {
     centerX: 818,
-    topY: 738,
-    bottomY: 772,
-    fontSize: 24,
-    fontFamily: "'Poppins', Arial, sans-serif",
+    topY: 661,
+    height: 133,
+    labelFontSize: 19,
+    fontSize: 25,
+    fontFamily: "'Poppins', 'Inter', Arial, sans-serif",
     fontWeight: 700,
     color: "#ffffff"
   },
   rewardBadge: {
-    centerX: 185,
-    topY: 678,
-    width: 300,
-    height: 100,
-    fontFamily: "'Poppins', Arial, sans-serif",
-    brandFontSize: 17,
-    subFontSize: 13,
-    color: "#ffffff"
+    leftX: 20,
+    topY: 661,
+    width: 176,
+    height: 133,
+    fontFamily: "'Inter', 'Poppins', Arial, sans-serif",
+    brandFontSize: 21.5,
+    subFontSize: 21.5,
+    adobeColor: "#ffffff",
+    expressColor: "#0d0d0d"
   }
 };
 
@@ -227,7 +229,6 @@ const inputSchool = document.getElementById("school");
 const inputEmail = document.getElementById("email");
 const inputConsent = document.getElementById("consent");
 const inputBestPractices = document.getElementById("best-practices");
-const inputGallery = document.getElementById("gallery");
 const gradesList = document.getElementById("grades-list");
 const gradesAll = document.getElementById("grades-all");
 
@@ -350,45 +351,137 @@ function showToast(message, durationMs = 3200) {
 }
 
 // ============================================================================
-// RENDER GOA-STYLE CPD SECTION CARDS
+// RENDER 2-COLUMN GOA-STYLE CPD SECTION CARDS WITH CLICKABLE YOUTUBE THUMBNAIL
 // ============================================================================
-function buildActionLink({ type, label, url, moduleShortLabel }) {
-  const isTemplate = type === "template";
-  const hasUrl = Boolean(url && url.trim() && url.trim() !== "#");
+function getYouTubeVideoId(url) {
+  if (!url) return "";
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname.includes("youtu.be")) {
+      return parsed.pathname.replace(/^\/+/, "").split("/")[0] || "";
+    }
+    const v = parsed.searchParams.get("v");
+    if (v) return v;
+    const match = parsed.pathname.match(/\/(?:embed|shorts)\/([a-zA-Z0-9_-]{6,})/);
+    return match ? match[1] : "";
+  } catch (e) {
+    return "";
+  }
+}
+
+function buildTemplateButton(mod) {
+  const hasUrl = Boolean(mod.templateUrl && mod.templateUrl.trim() && mod.templateUrl.trim() !== "#");
   const el = document.createElement("a");
-  el.className = isTemplate ? "btn-cta-red" : "btn-outline-pill btn-tutorial-pill";
-  el.href = hasUrl ? url.trim() : "#";
+  el.className = "btn-template-highlight";
+  el.href = hasUrl ? mod.templateUrl.trim() : "#";
   if (hasUrl) {
     el.target = "_blank";
     el.rel = "noopener noreferrer";
   }
 
-  if (isTemplate) {
-    el.innerHTML = `
-      <span>${label}</span>
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <line x1="7" y1="17" x2="17" y2="7"></line>
-        <polyline points="7 7 17 7 17 17"></polyline>
+  el.innerHTML = `
+    <span class="template-btn-icon" aria-hidden="true">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="3" width="18" height="18" rx="3"></rect>
+        <path d="M3 9h18"></path>
+        <path d="M9 21V9"></path>
       </svg>
-    `;
-  } else {
-    el.innerHTML = `
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-        <polygon points="6 4 20 12 6 20 6 4"></polygon>
-      </svg>
-      <span>${label}</span>
-    `;
-  }
+    </span>
+    <span class="template-btn-label">Open Sample Remixable Template</span>
+    <svg class="template-btn-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <line x1="7" y1="17" x2="17" y2="7"></line>
+      <polyline points="7 7 17 7 17 17"></polyline>
+    </svg>
+  `;
 
   if (!hasUrl) {
     el.addEventListener("click", (e) => {
       e.preventDefault();
-      const friendlyType = isTemplate ? "Sample Remixable Template" : "Video Tutorial";
-      showToast(`${friendlyType} link for ${moduleShortLabel} will be added soon.`);
+      showToast(`Sample Remixable Template link for ${mod.shortLabel} will be added soon.`);
     });
   }
 
   return el;
+}
+
+function buildTutorialThumbPanel(mod) {
+  const hasUrl = Boolean(mod.tutorialUrl && mod.tutorialUrl.trim() && mod.tutorialUrl.trim() !== "#");
+  const ytId = getYouTubeVideoId(mod.tutorialUrl);
+  const maxResThumb = ytId ? `https://img.youtube.com/vi/${ytId}/maxresdefault.jpg` : "";
+  const hqThumb = ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : "";
+
+  const panel = document.createElement("a");
+  panel.className = "cpd-tutorial-panel";
+  panel.href = hasUrl ? mod.tutorialUrl.trim() : "#";
+  if (hasUrl) {
+    panel.target = "_blank";
+    panel.rel = "noopener noreferrer";
+  }
+  panel.setAttribute("aria-label", `Watch ${mod.shortLabel} video tutorial on YouTube`);
+
+  panel.innerHTML = `
+    <div class="cpd-tutorial-panel-head">
+      <span class="tutorial-pill">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <polygon points="6 4 20 12 6 20 6 4"></polygon>
+        </svg>
+        <span>Video Tutorial</span>
+      </span>
+      <span class="tutorial-duration-pill">${mod.duration}</span>
+    </div>
+
+    <div class="cpd-yt-thumb-wrap">
+      ${
+        ytId
+          ? `<img class="cpd-yt-thumb-img" src="${maxResThumb}" alt="${mod.shortLabel} YouTube video tutorial thumbnail" loading="lazy" />`
+          : `<div class="cpd-yt-thumb-fallback">Video Tutorial</div>`
+      }
+      <div class="cpd-yt-thumb-scrim" aria-hidden="true"></div>
+      <span class="cpd-yt-play-btn" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+          <polygon points="7 4 21 12 7 20 7 4"></polygon>
+        </svg>
+      </span>
+      <span class="cpd-yt-corner-tag" aria-hidden="true">YouTube &#8599;</span>
+    </div>
+
+    <div class="cpd-tutorial-cta-bar">
+      <span class="cpd-tutorial-cta-left">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <polygon points="6 4 20 12 6 20 6 4"></polygon>
+        </svg>
+        <span>Watch Video Tutorial</span>
+      </span>
+      <svg class="cpd-tutorial-cta-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="7" y1="17" x2="17" y2="7"></line>
+        <polyline points="7 7 17 7 17 17"></polyline>
+      </svg>
+    </div>
+  `;
+
+  // Clean fallback if a YouTube video does not have maxresdefault (120px placeholder check or load error)
+  const imgEl = panel.querySelector(".cpd-yt-thumb-img");
+  if (imgEl && hqThumb) {
+    imgEl.addEventListener("error", () => {
+      if (imgEl.src !== hqThumb) {
+        imgEl.src = hqThumb;
+      }
+    });
+    imgEl.addEventListener("load", () => {
+      if (imgEl.naturalWidth <= 120 && imgEl.src !== hqThumb) {
+        imgEl.src = hqThumb;
+      }
+    });
+  }
+
+  if (!hasUrl) {
+    panel.addEventListener("click", (e) => {
+      e.preventDefault();
+      showToast(`Video Tutorial link for ${mod.shortLabel} will be added soon.`);
+    });
+  }
+
+  return panel;
 }
 
 function renderCpdModules() {
@@ -397,9 +490,16 @@ function renderCpdModules() {
 
   CPD_MODULES.forEach((mod) => {
     const card = document.createElement("article");
-    card.className = "card dc-card cpd-section-card";
+    card.className = "card dc-card dc-card--accent-top cpd-section-card";
     card.dataset.moduleId = mod.id;
     card.dataset.series = String(mod.series);
+
+    const twoCol = document.createElement("div");
+    twoCol.className = "cpd-two-col";
+
+    // ===== LEFT SIDE: Title, Skills in Focus, Highlighted Template Button & Link Submission =====
+    const leftCol = document.createElement("div");
+    leftCol.className = "cpd-card-left";
 
     // 1. Header Row: Circular gradient number badge + highlighted title + Series & Status pills
     const headRow = document.createElement("div");
@@ -436,9 +536,9 @@ function renderCpdModules() {
     headBadges.appendChild(statusEl);
     headRow.appendChild(headLeft);
     headRow.appendChild(headBadges);
-    card.appendChild(headRow);
+    leftCol.appendChild(headRow);
 
-    // 2. Skills in Focus Row (pastel lavender Goa pills)
+    // 2. Skills in Focus Row
     const skillsRow = document.createElement("div");
     skillsRow.className = "skills-row";
     skillsRow.innerHTML = `<span class="skills-label">Skills in focus:</span>`;
@@ -448,30 +548,15 @@ function renderCpdModules() {
       pill.textContent = skill;
       skillsRow.appendChild(pill);
     });
-    card.appendChild(skillsRow);
+    leftCol.appendChild(skillsRow);
 
-    // 3. Template & Tutorial Action Buttons Row
+    // 3. Highlighted Template CTA Button
     const ctaRow = document.createElement("div");
     ctaRow.className = "cpd-cta-row";
-    ctaRow.appendChild(
-      buildActionLink({
-        type: "template",
-        label: "Open Sample Remixable Template",
-        url: mod.templateUrl,
-        moduleShortLabel: mod.shortLabel
-      })
-    );
-    ctaRow.appendChild(
-      buildActionLink({
-        type: "tutorial",
-        label: "Watch Video Tutorial",
-        url: mod.tutorialUrl,
-        moduleShortLabel: mod.shortLabel
-      })
-    );
-    card.appendChild(ctaRow);
+    ctaRow.appendChild(buildTemplateButton(mod));
+    leftCol.appendChild(ctaRow);
 
-    // 4. Bottom Full-Width Nested Paste & Submit Box (Exact Goa Pattern)
+    // 4. Shareable Link Paste & Submit Box (on the Left side)
     const submitForm = document.createElement("form");
     submitForm.className = "cpd-submit-box";
     submitForm.noValidate = true;
@@ -538,8 +623,16 @@ function renderCpdModules() {
     submitForm.appendChild(labelEl);
     submitForm.appendChild(rowEl);
     submitForm.appendChild(errorEl);
+    leftCol.appendChild(submitForm);
 
-    card.appendChild(submitForm);
+    // ===== RIGHT SIDE: Clickable YouTube Video Tutorial Thumbnail Section =====
+    const rightCol = document.createElement("div");
+    rightCol.className = "cpd-card-right";
+    rightCol.appendChild(buildTutorialThumbPanel(mod));
+
+    twoCol.appendChild(leftCol);
+    twoCol.appendChild(rightCol);
+    card.appendChild(twoCol);
     cpdSeriesContainer.appendChild(card);
   });
 }
@@ -661,13 +754,10 @@ function handleGetCertificateClick() {
     return;
   }
 
-  // 3. Trim & validate Teacher Details (and optional Gallery link if entered)
+  // 3. Trim & validate Teacher Details
   inputName.value = inputName.value.trim();
   inputSchool.value = inputSchool.value.trim();
   inputEmail.value = inputEmail.value.trim();
-  if (inputGallery) {
-    inputGallery.value = inputGallery.value.trim();
-  }
 
   if (!validateEducatorDetails()) {
     showToast("Please complete your Teacher Details above before generating your certificate.");
@@ -680,7 +770,6 @@ function handleGetCertificateClick() {
   const teacherGrades = getSelectedGrades();
   const teacherEmail = inputEmail.value;
   const teacherBestPractices = inputBestPractices ? inputBestPractices.value.trim() : "";
-  const teacherGallery = inputGallery ? inputGallery.value : "";
 
   earnedCertificates = readyModules.map(({ mod, link }) => ({
     moduleId: mod.id,
@@ -696,7 +785,6 @@ function handleGetCertificateClick() {
     email: teacherEmail,
     adobe: link,
     bestPractices: teacherBestPractices,
-    gallery: teacherGallery,
     certEl: null,
     stageEl: null,
     scalerEl: null,
@@ -720,7 +808,7 @@ function handleGetCertificateClick() {
     completedCpds: readyModules.map(({ mod }) => mod.prefixLabel),
     links: linksMap,
     bestPractices: teacherBestPractices,
-    gallery: teacherGallery
+    gallery: ""
   });
 
   renderEarnedCertificates(earnedCertificates);
@@ -786,10 +874,6 @@ function init() {
   inputEmail.addEventListener("blur", () => validateField("email"));
   if (inputConsent) {
     inputConsent.addEventListener("change", () => validateField("consent"));
-  }
-  if (inputGallery) {
-    inputGallery.addEventListener("blur", () => validateField("gallery"));
-    inputGallery.addEventListener("input", () => clearFieldError("gallery"));
   }
 
   // Clear errors on input
@@ -1094,22 +1178,13 @@ function validateField(fieldName) {
       clearFieldError("consent");
       return true;
     }
-    case "gallery": {
-      const val = inputGallery ? inputGallery.value.trim() : "";
-      if (val && !isValidHttpUrl(val)) {
-        setFieldError("gallery", "Please enter a valid URL (e.g. https://...)");
-        return false;
-      }
-      clearFieldError("gallery");
-      return true;
-    }
     default:
       return true;
   }
 }
 
 function validateEducatorDetails() {
-  const fields = ["name", "school", "email", "grades", "consent", "gallery"];
+  const fields = ["name", "school", "email", "grades", "consent"];
   let firstInvalid = null;
   let allValid = true;
 
@@ -1199,7 +1274,7 @@ function renderEarnedCertificates(certList) {
     certDiv.setAttribute("aria-label", `${cert.mod.shortLabel} certificate preview`);
 
     certDiv.innerHTML = `
-      <img src="assets/cpd_certificate_base.png" class="cert-bg-img" alt="Certificate template background" crossorigin="anonymous" />
+      <img src="assets/cpd_certificate_base.png?v=4" class="cert-bg-img" alt="Certificate template background" crossorigin="anonymous" />
       <div class="cert-text-layer">
         <div class="cert-field cert-shield-badge">${cert.shieldLabel}</div>
         <div class="cert-field cert-topic-field"></div>
@@ -1209,26 +1284,14 @@ function renderEarnedCertificates(certList) {
         <div class="cert-field cert-underline-bar" aria-hidden="true"></div>
         <div class="cert-field cert-school-field"></div>
         <div class="cert-field cert-description-field"></div>
-        <div class="cert-field cert-datetime-field"></div>
+        <div class="cert-field cert-award-field">
+          <div class="cert-award-label">The certificate is awarded on:</div>
+          <div class="cert-datetime-field"></div>
+        </div>
         <div class="cert-field cert-reward-field">
-          <div class="cert-reward-star">
-            <svg viewBox="0 0 24 24" class="cert-star-icon" aria-hidden="true">
-              <defs>
-                <linearGradient id="starGoldGrad-${uid}" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stop-color="#FFF480" />
-                  <stop offset="40%" stop-color="#FFD700" />
-                  <stop offset="100%" stop-color="#FF9E00" />
-                </linearGradient>
-                <filter id="starGlow-${uid}" x="-20%" y="-20%" width="140%" height="140%">
-                  <feDropShadow dx="0" dy="1.5" stdDeviation="1.5" flood-color="#000" flood-opacity="0.35"/>
-                </filter>
-              </defs>
-              <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" fill="url(#starGoldGrad-${uid})" stroke="#FFFFFF" stroke-width="0.8" filter="url(#starGlow-${uid})"/>
-            </svg>
-          </div>
           <div class="cert-reward-text">
-            <span class="cert-reward-brand">Adobe Express</span>
-            <span class="cert-reward-sub">For Education</span>
+            <span class="cert-reward-brand"><span class="cert-reward-adobe">Adobe</span> <span class="cert-reward-express">Express</span></span>
+            <span class="cert-reward-sub">for Education</span>
           </div>
         </div>
       </div>

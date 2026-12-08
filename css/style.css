@@ -2524,9 +2524,14 @@ a {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  font-family: "Great Vibes", "Allura", cursive;
+  font-family: "Great Vibes", cursive;
+  font-weight: 400;
+  font-style: normal;
+  font-synthesis: none;
   font-size: 52px;
   line-height: 1;
+  letter-spacing: 0;
+  text-transform: none;
   color: #111827;
   white-space: nowrap;
   padding-bottom: 6px;

@@ -820,6 +820,11 @@ function handleGetCertificateClick() {
 // INITIALIZATION
 // ============================================================================
 function init() {
+  // Eagerly preload Great Vibes cursive font so certificates always render consistently
+  if (document.fonts && document.fonts.load) {
+    document.fonts.load('400 52px "Great Vibes"').catch(() => {});
+  }
+
   // Set current year in footer
   const yearEl = document.getElementById("year");
   if (yearEl) {
@@ -962,13 +967,72 @@ function getTextWidth(text, font) {
   return measureCtx.measureText(text).width;
 }
 
+/**
+ * Normalizes educator names to clean Title Case for cursive calligraphy rendering.
+ * "Great Vibes" renders ALL-CAPS input as detached ornate swashes that look like
+ * a broken/different font. Preserves intentional mixed-case words (e.g. "McDonald")
+ * and single-letter or dotted initials (e.g. "S", "R.K.", "A.P.J.").
+ */
+function formatCertificateName(rawName) {
+  const cleaned = String(rawName || "")
+    .replace(/[\r\n]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return "";
+
+  const formatSimpleWord = (word) => {
+    if (!word) return word;
+    const letters = word.replace(/[^A-Za-z]/g, "");
+    if (!letters) return word;
+    if (letters.length === 1) {
+      return word.toUpperCase();
+    }
+    const isAllUpper = letters === letters.toUpperCase();
+    const isAllLower = letters === letters.toLowerCase();
+    if (!isAllUpper && !isAllLower) {
+      return word;
+    }
+    return word.toLowerCase().replace(/[a-z]/, (ch) => ch.toUpperCase());
+  };
+
+  const formatSegment = (seg) => {
+    if (!seg) return seg;
+    if (seg.includes(".")) {
+      const dotParts = seg.split(".");
+      const nonEmpty = dotParts.filter(Boolean);
+      const isInitials = nonEmpty.length > 0 && nonEmpty.every((p) => /^[A-Za-z]$/.test(p));
+      if (isInitials) {
+        return dotParts.map((p) => p.toUpperCase()).join(".");
+      }
+      return dotParts.map((p) => formatSimpleWord(p)).join(".");
+    }
+    return formatSimpleWord(seg);
+  };
+
+  return cleaned
+    .split(" ")
+    .map((token) =>
+      token
+        .split("-")
+        .map((hypPart) =>
+          hypPart
+            .split("'")
+            .map((apoPart) => formatSegment(apoPart))
+            .join("'")
+        )
+        .join("-")
+    )
+    .join(" ");
+}
+
 function fitEducatorName(el, nameText) {
-  el.textContent = nameText;
+  const formattedName = formatCertificateName(nameText);
+  el.textContent = formattedName;
   let size = CERT_LAYOUT.name.fontSize;
 
   while (size > 14) {
-    const fontStr = `${size}px "Great Vibes", "Allura", cursive`;
-    const w = getTextWidth(nameText, fontStr);
+    const fontStr = `400 ${size}px "Great Vibes", cursive`;
+    const w = getTextWidth(formattedName, fontStr);
     if (w <= CERT_LAYOUT.name.maxWidth) {
       break;
     }
@@ -1370,7 +1434,13 @@ function renderEarnedCertificates(certList) {
 
     // Populate and auto-fit all dynamic text layers
     fitTopicHeader(certDiv.querySelector(".cert-topic-field"), cert.certHeaderLine);
-    fitEducatorName(certDiv.querySelector(".cert-name-field"), cert.name);
+    const nameFieldEl = certDiv.querySelector(".cert-name-field");
+    fitEducatorName(nameFieldEl, cert.name);
+    if (document.fonts && document.fonts.load) {
+      document.fonts.load('400 52px "Great Vibes"').then(() => {
+        fitEducatorName(nameFieldEl, cert.name);
+      }).catch(() => {});
+    }
     fitSchoolLine(certDiv.querySelector(".cert-school-field"), cert.school);
     fitDescriptionBlock(certDiv.querySelector(".cert-description-field"), cert.certDescriptionHtml);
     if (cert.dateEl) {
@@ -1441,10 +1511,21 @@ async function captureCertificateCanvas(cert) {
     throw new Error("Certificate element not found");
   }
 
-  // Ensure web fonts are completely loaded before capture
-  if (document.fonts && document.fonts.ready) {
+  // Ensure web fonts (especially Great Vibes cursive script) are completely loaded before capture
+  if (document.fonts) {
     try {
-      await document.fonts.ready;
+      await Promise.all([
+        document.fonts.load('400 52px "Great Vibes"'),
+        document.fonts.load('700 20px "Poppins"'),
+        document.fonts.load('800 43px "Poppins"'),
+        document.fonts.load('400 18px "Inter"'),
+        document.fonts.load('800 22px "Inter"'),
+        document.fonts.ready
+      ]);
+      const nameFieldEl = cert.certEl.querySelector(".cert-name-field");
+      if (nameFieldEl) {
+        fitEducatorName(nameFieldEl, cert.name);
+      }
     } catch (e) {}
   }
 

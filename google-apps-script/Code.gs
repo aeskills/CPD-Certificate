@@ -1,16 +1,20 @@
 /**
  * Google Apps Script — CPD Certificate Generation Portal Response Logger
  *
- * SETUP INSTRUCTIONS:
- * 1. Open your Google Sheet where you want teacher responses saved.
+ * SETUP / UPDATE INSTRUCTIONS:
+ * 1. Open your Google Sheet where teacher responses are saved.
  * 2. Go to Extensions -> Apps Script.
  * 3. Delete any existing code in Code.gs and paste this entire file.
- * 4. Click Save (Ctrl+S), then click Deploy -> New deployment.
- *    (If already deployed earlier, click Deploy -> Manage deployments -> Edit -> New version -> Deploy)
- * 5. Select type: "Web app"
- *      - Execute as: Me (your account)
- *      - Who has access: Anyone
- * 6. Copy the Web App URL (ends with /exec) and paste it into GOOGLE_SCRIPT_URL in js/script.js.
+ * 4. Click Save (Ctrl+S).
+ * 5. (Optional) Select "setupSheet" in the toolbar function dropdown and click Run
+ *    once to immediately insert the new "Contact Number" column (Column E) cleanly
+ *    without losing any existing teacher rows.
+ * 6. Update your existing deployment (recommended — keeps the same Web App URL):
+ *      - Click Deploy -> Manage deployments -> Edit (pencil icon)
+ *      - Version: "New version" -> Click Deploy
+ *    (Or for a fresh deployment: Deploy -> New deployment -> Web app ->
+ *     Execute as: Me | Who has access: Anyone -> Copy the /exec URL into
+ *     GOOGLE_SCRIPT_URL in js/script.js)
  */
 
 const SHEET_NAME = "CPD Responses";
@@ -21,6 +25,7 @@ const HEADERS = [
   "Name of Educator",
   "School Name",
   "Personal Email ID",
+  "Contact Number",
   "Grades Taught",
   "Consent Given",
   "Completed CPDs Count",
@@ -36,8 +41,17 @@ const HEADERS = [
   "Downloaded CPD Certificates"
 ];
 
-const DOWNLOAD_STATUS_COL = 16; // Column P ("Certificate Downloaded": YES Green / NO Yellow)
-const DOWNLOAD_LIST_COL = 17;   // Column Q ("Downloaded CPD Certificates": e.g. SERIES 1 CPD 1, SERIES 2 CPD 1)
+const CONTACT_COL = 5;          // Column E ("Contact Number" — stored as plain text so +91 / leading 0 stay intact)
+const DOWNLOAD_STATUS_COL = 17; // Column Q ("Certificate Downloaded": YES Green / NO Yellow)
+const DOWNLOAD_LIST_COL = 18;   // Column R ("Downloaded CPD Certificates": e.g. SERIES 1 CPD 1, SERIES 2 CPD 1)
+
+/**
+ * Manual helper — select "setupSheet" in Apps Script and click Run to immediately
+ * create or safely migrate the "CPD Responses" sheet with the Contact Number column.
+ */
+function setupSheet() {
+  getOrCreateSheet_();
+}
 
 /**
  * Applies Green (YES) and Yellow (NO) conditional formatting rules on the
@@ -65,7 +79,8 @@ function ensureDownloadConditionalFormatting_(sheet) {
   const existing = sheet.getConditionalFormatRules().filter(function (rule) {
     const ranges = rule.getRanges();
     return !ranges.some(function (r) {
-      return r.getColumn() === DOWNLOAD_STATUS_COL;
+      const col = r.getColumn();
+      return col === DOWNLOAD_STATUS_COL || col === DOWNLOAD_STATUS_COL - 1;
     });
   });
 
@@ -87,7 +102,21 @@ function styleDownloadStatusCell_(cell, isDownloaded) {
 }
 
 /**
- * Merges newly downloaded CPD names with any already recorded in Column Q without duplicates.
+ * Styles a header cell consistently with the portal's crimson header bar.
+ */
+function styleHeaderCell_(cell, title) {
+  cell
+    .setValue(title)
+    .setFontWeight("bold")
+    .setFontColor("#ffffff")
+    .setBackground("#b91c1c")
+    .setHorizontalAlignment("center")
+    .setVerticalAlignment("middle")
+    .setWrap(true);
+}
+
+/**
+ * Merges newly downloaded CPD names with any already recorded in Column R without duplicates.
  */
 function mergeDownloadedList_(existingText, incomingList) {
   const items = [];
@@ -117,7 +146,8 @@ function mergeDownloadedList_(existingText, incomingList) {
 }
 
 /**
- * Ensures the target sheet exists with formatted header row and conditional formatting.
+ * Ensures the target sheet exists with formatted header row, plain-text Contact Number
+ * column (including safe migration for existing 17-column sheets), and conditional formatting.
  */
 function getOrCreateSheet_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -127,7 +157,26 @@ function getOrCreateSheet_() {
     sheet = ss.insertSheet(SHEET_NAME);
   }
 
-  const widths = [170, 200, 240, 220, 200, 110, 120, 230, 260, 260, 260, 260, 260, 280, 240, 165, 250];
+  const widths = [
+    170, // A: Timestamp (IST)
+    200, // B: Name of Educator
+    240, // C: School Name
+    220, // D: Personal Email ID
+    165, // E: Contact Number
+    200, // F: Grades Taught
+    110, // G: Consent Given
+    120, // H: Completed CPDs Count
+    230, // I: Completed CPD Sessions
+    260, // J: S1 CPD 1 Link
+    260, // K: S1 CPD 2 Link
+    260, // L: S1 CPD 3 Link
+    260, // M: S2 CPD 1 Link
+    260, // N: S2 CPD 2 Link
+    280, // O: Best Practices (Optional)
+    240, // P: Gallery Link (Optional)
+    165, // Q: Certificate Downloaded
+    250  // R: Downloaded CPD Certificates
+  ];
 
   if (sheet.getLastRow() === 0) {
     sheet.appendRow(HEADERS);
@@ -146,22 +195,33 @@ function getOrCreateSheet_() {
       sheet.setColumnWidth(idx + 1, w);
     });
 
+    sheet.getRange(2, CONTACT_COL, Math.max(sheet.getMaxRows() - 1, 999), 1).setNumberFormat("@");
     ensureDownloadConditionalFormatting_(sheet);
-  } else if (sheet.getLastColumn() < HEADERS.length) {
-    // Upgrade existing sheet cleanly by adding any missing trailing headers
-    for (var col = sheet.getLastColumn() + 1; col <= HEADERS.length; col++) {
-      const cell = sheet.getRange(1, col);
-      cell
-        .setValue(HEADERS[col - 1])
-        .setFontWeight("bold")
-        .setFontColor("#ffffff")
-        .setBackground("#b91c1c")
-        .setHorizontalAlignment("center")
-        .setVerticalAlignment("middle")
-        .setWrap(true);
-      sheet.setColumnWidth(col, widths[col - 1] || 200);
+  } else {
+    // Safely migrate an existing 17-column sheet by inserting "Contact Number" at Column E
+    const existingHeaders = sheet
+      .getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1))
+      .getValues()[0]
+      .map(function (h) {
+        return String(h || "").trim();
+      });
+
+    if (existingHeaders.indexOf("Contact Number") === -1) {
+      sheet.insertColumnAfter(CONTACT_COL - 1);
+      styleHeaderCell_(sheet.getRange(1, CONTACT_COL), "Contact Number");
+      sheet.setColumnWidth(CONTACT_COL, widths[CONTACT_COL - 1]);
+      sheet.getRange(2, CONTACT_COL, Math.max(sheet.getMaxRows() - 1, 999), 1).setNumberFormat("@");
+      ensureDownloadConditionalFormatting_(sheet);
     }
-    ensureDownloadConditionalFormatting_(sheet);
+
+    // Add any missing trailing headers if sheet has fewer columns than expected
+    if (sheet.getLastColumn() < HEADERS.length) {
+      for (var col = sheet.getLastColumn() + 1; col <= HEADERS.length; col++) {
+        styleHeaderCell_(sheet.getRange(1, col), HEADERS[col - 1]);
+        sheet.setColumnWidth(col, widths[col - 1] || 200);
+      }
+      ensureDownloadConditionalFormatting_(sheet);
+    }
   }
 
   return sheet;
@@ -176,6 +236,7 @@ function doGet() {
       status: "ok",
       service: "CPD Certificate Portal Response Logger",
       sheet: SHEET_NAME,
+      columns: HEADERS.length,
       timestamp: Utilities.formatDate(new Date(), TIMEZONE, "dd-MM-yyyy hh:mm:ss a")
     })
   ).setMimeType(ContentService.MimeType.JSON);
@@ -183,7 +244,8 @@ function doGet() {
 
 /**
  * Handles two actions from the portal:
- *  - "submit" (default): Appends a new timestamped row with Certificate Downloaded = "NO" (Yellow)
+ *  - "submit" (default): Appends a new timestamped row (including Contact Number) with
+ *                        Certificate Downloaded = "NO" (Yellow)
  *  - "downloaded": Finds the teacher's latest matching row (by Email + Name), sets
  *                  Certificate Downloaded = "YES" (Green), and records which exact CPD
  *                  certificate(s) were downloaded in "Downloaded CPD Certificates".
@@ -253,6 +315,7 @@ function doPost(e) {
     // Default action: "submit" — append new timestamped row with Certificate Downloaded = "NO" (Yellow)
     const timestamp = Utilities.formatDate(new Date(), TIMEZONE, "dd-MM-yyyy hh:mm:ss a");
     const links = data.links || {};
+    const contactValue = String(data.contact || data.phone || "").trim();
 
     const gradesValue = Array.isArray(data.grades)
       ? data.grades.join(", ")
@@ -270,6 +333,7 @@ function doPost(e) {
       String(data.name || "").trim(),
       String(data.school || "").trim(),
       String(data.email || "").trim(),
+      "", // Contact Number written right below as plain text so "+91..." never triggers formula parsing
       gradesValue,
       data.consent ? "Yes" : "No",
       Number(data.completedCount || 0),
@@ -287,12 +351,14 @@ function doPost(e) {
 
     sheet.appendRow(row);
     const newRowNum = sheet.getLastRow();
+    sheet.getRange(newRowNum, CONTACT_COL).setNumberFormat("@").setValue(contactValue);
     styleDownloadStatusCell_(sheet.getRange(newRowNum, DOWNLOAD_STATUS_COL), isDownloaded);
 
     return ContentService.createTextOutput(
       JSON.stringify({
         status: "success",
         timestamp: timestamp,
+        contact: contactValue,
         certificateDownloaded: isDownloaded ? "YES" : "NO",
         downloadedCpds: downloadedList,
         rowNumber: newRowNum

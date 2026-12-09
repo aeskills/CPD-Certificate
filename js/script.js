@@ -227,6 +227,7 @@ const certReadyText = document.getElementById("cert-ready-text");
 const inputName = document.getElementById("name");
 const inputSchool = document.getElementById("school");
 const inputEmail = document.getElementById("email");
+const inputContact = document.getElementById("contact");
 const inputConsent = document.getElementById("consent");
 const inputBestPractices = document.getElementById("best-practices");
 const gradesList = document.getElementById("grades-list");
@@ -758,6 +759,9 @@ function handleGetCertificateClick() {
   inputName.value = inputName.value.trim();
   inputSchool.value = inputSchool.value.trim();
   inputEmail.value = inputEmail.value.trim();
+  if (inputContact) {
+    inputContact.value = inputContact.value.trim();
+  }
 
   if (!validateEducatorDetails()) {
     showToast("Please complete your Teacher Details above before generating your certificate.");
@@ -769,6 +773,7 @@ function handleGetCertificateClick() {
   const teacherSchool = inputSchool.value;
   const teacherGrades = getSelectedGrades();
   const teacherEmail = inputEmail.value;
+  const teacherContact = inputContact ? inputContact.value : "";
   const teacherBestPractices = inputBestPractices ? inputBestPractices.value.trim() : "";
 
   earnedCertificates = readyModules.map(({ mod, link }) => ({
@@ -783,6 +788,7 @@ function handleGetCertificateClick() {
     school: teacherSchool,
     grades: teacherGrades,
     email: teacherEmail,
+    contact: teacherContact,
     adobe: link,
     bestPractices: teacherBestPractices,
     certEl: null,
@@ -802,6 +808,7 @@ function handleGetCertificateClick() {
     name: teacherName,
     school: teacherSchool,
     email: teacherEmail,
+    contact: teacherContact,
     grades: teacherGrades,
     consent: Boolean(inputConsent && inputConsent.checked),
     completedCount: readyModules.length,
@@ -877,6 +884,9 @@ function init() {
   inputName.addEventListener("blur", () => validateField("name"));
   inputSchool.addEventListener("blur", () => validateField("school"));
   inputEmail.addEventListener("blur", () => validateField("email"));
+  if (inputContact) {
+    inputContact.addEventListener("blur", () => validateField("contact"));
+  }
   if (inputConsent) {
     inputConsent.addEventListener("change", () => validateField("consent"));
   }
@@ -885,6 +895,9 @@ function init() {
   inputName.addEventListener("input", () => clearFieldError("name"));
   inputSchool.addEventListener("input", () => clearFieldError("school"));
   inputEmail.addEventListener("input", () => clearFieldError("email"));
+  if (inputContact) {
+    inputContact.addEventListener("input", () => clearFieldError("contact"));
+  }
 
   // Final highlighted Get Certificate button at the end of the page
   if (btnGetCertificate) {
@@ -1170,6 +1183,18 @@ function isValidEmail(email) {
   return re.test(email);
 }
 
+function isValidContactNumber(phone) {
+  const trimmed = String(phone || "").trim();
+  if (!trimmed) return false;
+  // Allow an optional +91 country prefix, then require strictly 10 digits
+  const withoutCountry = trimmed.replace(/^\+91[\s-]?/, "");
+  if (!/^[\d\s-]+$/.test(withoutCountry)) {
+    return false;
+  }
+  const digitsOnly = withoutCountry.replace(/\D/g, "");
+  return digitsOnly.length === 10;
+}
+
 function setFieldError(fieldName, message) {
   const fieldContainer = document.querySelector(`[data-field="${fieldName}"]`);
   const errorEl = document.getElementById(`${fieldName}-error`);
@@ -1234,6 +1259,19 @@ function validateField(fieldName) {
       clearFieldError("email");
       return true;
     }
+    case "contact": {
+      const val = inputContact ? inputContact.value.trim() : "";
+      if (!val) {
+        setFieldError("contact", "Please enter your contact number.");
+        return false;
+      }
+      if (!isValidContactNumber(val)) {
+        setFieldError("contact", "Please enter a valid 10-digit contact number.");
+        return false;
+      }
+      clearFieldError("contact");
+      return true;
+    }
     case "consent": {
       if (inputConsent && !inputConsent.checked) {
         setFieldError("consent", "Please confirm that your name and school details will be used for certificate purposes only.");
@@ -1248,7 +1286,7 @@ function validateField(fieldName) {
 }
 
 function validateEducatorDetails() {
-  const fields = ["name", "school", "email", "grades", "consent"];
+  const fields = ["name", "school", "email", "contact", "grades", "consent"];
   let firstInvalid = null;
   let allValid = true;
 

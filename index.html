@@ -14,10 +14,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet"
     href="https://fonts.googleapis.com/css2?family=Great+Vibes&family=Inter:wght@400;500;600;700;800&family=Poppins:wght@600;700;800&display=swap" />
-  <link rel="stylesheet" href="css/style.css?v=45" />
+  <link rel="stylesheet" href="css/style.css?v=47" />
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-  <script defer src="js/script.js?v=45"></script>
+  <script defer src="js/script.js?v=47"></script>
 </head>
 
 <body>
@@ -113,8 +113,8 @@
         </div>
 
         <div class="educator-details-body">
-          <!-- Row 1: Name, School, Personal Email -->
-          <div class="details-grid-3">
+          <!-- Row 1: Name, School, Personal Email, Contact Number (2x2 Grid) -->
+          <div class="details-grid-2">
             <!-- Name of Educator -->
             <div class="field field-compact" data-field="name">
               <label for="name" class="label">Name of Educator <span class="req" aria-hidden="true">*</span></label>
@@ -163,6 +163,21 @@
               </div>
               <p id="email-help" class="help field-subhelp">Personal Email ID to which the certificate can be sent</p>
               <p id="email-error" class="error" role="alert" aria-live="polite"></p>
+            </div>
+
+            <!-- Contact Number -->
+            <div class="field field-compact" data-field="contact">
+              <label for="contact" class="label">Contact Number <span class="req" aria-hidden="true">*</span></label>
+              <div class="input-icon-wrap">
+                <svg class="input-prefix-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path>
+                </svg>
+                <input id="contact" name="contact" type="tel" class="input input-with-icon" autocomplete="tel"
+                  inputmode="tel" maxlength="16" required aria-required="true" aria-describedby="contact-help contact-error"
+                  placeholder="+91 XXXXXXXXXX" />
+              </div>
+              <p id="contact-help" class="help field-subhelp">Active mobile / phone number for CPD coordination</p>
+              <p id="contact-error" class="error" role="alert" aria-live="polite"></p>
             </div>
           </div>
 

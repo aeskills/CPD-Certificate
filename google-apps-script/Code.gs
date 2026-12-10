@@ -1,20 +1,27 @@
 /**
  * Google Apps Script — CPD Certificate Generation Portal Response Logger
  *
- * SETUP / UPDATE INSTRUCTIONS:
- * 1. Open your Google Sheet where teacher responses are saved.
- * 2. Go to Extensions -> Apps Script.
- * 3. Delete any existing code in Code.gs and paste this entire file.
- * 4. Click Save (Ctrl+S).
- * 5. (Optional) Select "setupSheet" in the toolbar function dropdown and click Run
- *    once to immediately insert the new "Contact Number" column (Column E) cleanly
- *    without losing any existing teacher rows.
- * 6. Update your existing deployment (recommended — keeps the same Web App URL):
- *      - Click Deploy -> Manage deployments -> Edit (pencil icon)
- *      - Version: "New version" -> Click Deploy
- *    (Or for a fresh deployment: Deploy -> New deployment -> Web app ->
- *     Execute as: Me | Who has access: Anyone -> Copy the /exec URL into
- *     GOOGLE_SCRIPT_URL in js/script.js)
+ * RELIABILITY GUARANTEES:
+ * - Never uses sheet.appendRow() + getLastRow() (which can misalign rows when
+ *   filters are active or blank columns exist, causing phone numbers to overwrite
+ *   a previous row).
+ * - Computes the exact next empty row deterministically from Columns A & B.
+ * - Maps every field dynamically by Row 1 header name so values ALWAYS land in
+ *   the exact right column and exact right row atomically.
+ * - Flushes writes before releasing ScriptLock so concurrent teacher submissions
+ *   never collide.
+ *
+ * UPDATE INSTRUCTIONS:
+ * 1. Open your Google Sheet -> Extensions -> Apps Script.
+ * 2. Delete all existing code in Code.gs and paste this entire file.
+ * 3. Click Save (Ctrl+S).
+ * 4. Select "setupSheet" from the top function dropdown and click Run once:
+ *      - Removes any stuck Filter hiding rows (e.g. rows 421..985)
+ *      - Safely inserts any missing columns ("Contact Number", "S2 CPD 3 Link",
+ *        "Feedback") without losing or shifting existing responses
+ *      - Re-applies YES (Green) / NO (Yellow) conditional formatting cleanly
+ * 5. Click Deploy -> Manage deployments -> Edit (pencil icon) ->
+ *      Version: "New version" -> Deploy (keeps your existing Web App URL!).
  */
 
 const SHEET_NAME = "CPD Responses";
@@ -35,30 +42,120 @@ const HEADERS = [
   "S1 CPD 3 Link (Socio-Emotional Learning)",
   "S2 CPD 1 Link (Creative Thinking & AI)",
   "S2 CPD 2 Link (SEL 2.0 & AI)",
+  "S2 CPD 3 Link (AI Foundations & Student Spaces)",
+  "Feedback",
   "Best Practices (Optional)",
   "Gallery Link (Optional)",
   "Certificate Downloaded",
   "Downloaded CPD Certificates"
 ];
 
-const CONTACT_COL = 5;          // Column E ("Contact Number" — stored as plain text so +91 / leading 0 stay intact)
-const DOWNLOAD_STATUS_COL = 17; // Column Q ("Certificate Downloaded": YES Green / NO Yellow)
-const DOWNLOAD_LIST_COL = 18;   // Column R ("Downloaded CPD Certificates": e.g. SERIES 1 CPD 1, SERIES 2 CPD 1)
+const COLUMN_WIDTHS = {
+  "Timestamp (IST)": 170,
+  "Name of Educator": 200,
+  "School Name": 240,
+  "Personal Email ID": 220,
+  "Contact Number": 165,
+  "Grades Taught": 200,
+  "Consent Given": 110,
+  "Completed CPDs Count": 120,
+  "Completed CPD Sessions": 230,
+  "S1 CPD 1 Link (NEP 2020 & SDGs)": 260,
+  "S1 CPD 2 Link (Classroom Planning)": 260,
+  "S1 CPD 3 Link (Socio-Emotional Learning)": 260,
+  "S2 CPD 1 Link (Creative Thinking & AI)": 260,
+  "S2 CPD 2 Link (SEL 2.0 & AI)": 260,
+  "S2 CPD 3 Link (AI Foundations & Student Spaces)": 260,
+  "Feedback": 280,
+  "Best Practices (Optional)": 280,
+  "Gallery Link (Optional)": 240,
+  "Certificate Downloaded": 165,
+  "Downloaded CPD Certificates": 250
+};
 
 /**
- * Manual helper — select "setupSheet" in Apps Script and click Run to immediately
- * create or safely migrate the "CPD Responses" sheet with the Contact Number column.
+ * Manual helper — select "setupSheet" in the Apps Script toolbar and click Run once.
+ * Removes any active Filter hiding rows, ensures all required columns exist in the
+ * right positions, and refreshes conditional formatting.
  */
 function setupSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(SHEET_NAME);
+  if (sheet) {
+    const existingFilter = sheet.getFilter();
+    if (existingFilter) {
+      existingFilter.remove();
+    }
+  }
   getOrCreateSheet_();
+  SpreadsheetApp.flush();
+}
+
+/**
+ * Reads Row 1 headers and returns a 1-based column index map: { headerText: colIndex }.
+ */
+function getColumnMap_(sheet) {
+  const lastCol = Math.max(sheet.getLastColumn(), 1);
+  const headerVals = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  const map = {};
+  for (var i = 0; i < headerVals.length; i++) {
+    const key = String(headerVals[i] || "").trim();
+    if (key && !map[key]) {
+      map[key] = i + 1;
+    }
+  }
+  return map;
+}
+
+/**
+ * Deterministically finds the next empty row at the bottom of the sheet by checking
+ * Timestamp (Col A) and Name (Col B) from the bottom up.
+ * Immune to active filters, blank Contact Number cells, pre-formatted rows, and
+ * sheet.appendRow() quirks.
+ */
+function getNextEmptyRow_(sheet, colMap) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return 2;
+
+  const tsCol = colMap["Timestamp (IST)"] || 1;
+  const nameCol = colMap["Name of Educator"] || 2;
+  const emailCol = colMap["Personal Email ID"] || 4;
+  const maxCheckCol = Math.max(tsCol, nameCol, emailCol);
+
+  const vals = sheet.getRange(2, 1, lastRow - 1, maxCheckCol).getValues();
+  for (var i = vals.length - 1; i >= 0; i--) {
+    const hasTs = String(vals[i][tsCol - 1] || "").trim() !== "";
+    const hasName = String(vals[i][nameCol - 1] || "").trim() !== "";
+    const hasEmail = String(vals[i][emailCol - 1] || "").trim() !== "";
+    if (hasTs || hasName || hasEmail) {
+      return i + 3; // row index of i is (i + 2), so next empty row is (i + 3)
+    }
+  }
+  return 2;
+}
+
+/**
+ * Styles a header cell consistently with the portal's crimson header bar.
+ */
+function styleHeaderCell_(cell, title) {
+  cell
+    .setValue(title)
+    .setFontWeight("bold")
+    .setFontColor("#ffffff")
+    .setBackground("#b91c1c")
+    .setHorizontalAlignment("center")
+    .setVerticalAlignment("middle")
+    .setWrap(true);
 }
 
 /**
  * Applies Green (YES) and Yellow (NO) conditional formatting rules on the
- * "Certificate Downloaded" column.
+ * actual "Certificate Downloaded" column.
  */
-function ensureDownloadConditionalFormatting_(sheet) {
-  const colRange = sheet.getRange(2, DOWNLOAD_STATUS_COL, Math.max(sheet.getMaxRows() - 1, 999), 1);
+function ensureDownloadConditionalFormatting_(sheet, statusCol) {
+  if (!statusCol) return;
+  const maxRows = Math.max(sheet.getMaxRows() - 1, 999);
+  const colRange = sheet.getRange(2, statusCol, maxRows, 1);
 
   const yesRule = SpreadsheetApp.newConditionalFormatRule()
     .whenTextEqualTo("YES")
@@ -76,11 +173,12 @@ function ensureDownloadConditionalFormatting_(sheet) {
     .setRanges([colRange])
     .build();
 
+  // Remove any previous YES/NO conditional formatting rules on old/current status columns
   const existing = sheet.getConditionalFormatRules().filter(function (rule) {
     const ranges = rule.getRanges();
     return !ranges.some(function (r) {
-      const col = r.getColumn();
-      return col === DOWNLOAD_STATUS_COL || col === DOWNLOAD_STATUS_COL - 1;
+      const c = r.getColumn();
+      return c >= 15 && c <= statusCol + 2;
     });
   });
 
@@ -102,21 +200,7 @@ function styleDownloadStatusCell_(cell, isDownloaded) {
 }
 
 /**
- * Styles a header cell consistently with the portal's crimson header bar.
- */
-function styleHeaderCell_(cell, title) {
-  cell
-    .setValue(title)
-    .setFontWeight("bold")
-    .setFontColor("#ffffff")
-    .setBackground("#b91c1c")
-    .setHorizontalAlignment("center")
-    .setVerticalAlignment("middle")
-    .setWrap(true);
-}
-
-/**
- * Merges newly downloaded CPD names with any already recorded in Column R without duplicates.
+ * Merges newly downloaded CPD names without duplicates.
  */
 function mergeDownloadedList_(existingText, incomingList) {
   const items = [];
@@ -146,8 +230,32 @@ function mergeDownloadedList_(existingText, incomingList) {
 }
 
 /**
- * Ensures the target sheet exists with formatted header row, plain-text Contact Number
- * column (including safe migration for existing 17-column sheets), and conditional formatting.
+ * Inserts a missing column cleanly right after an anchor header (without losing
+ * any existing row data).
+ */
+function ensureColumnAfter_(sheet, anchorHeader, newHeader) {
+  const colMap = getColumnMap_(sheet);
+  if (colMap[newHeader]) return false;
+
+  const anchorCol = colMap[anchorHeader];
+  if (anchorCol) {
+    sheet.insertColumnAfter(anchorCol);
+    const insertedCol = anchorCol + 1;
+    styleHeaderCell_(sheet.getRange(1, insertedCol), newHeader);
+    sheet.setColumnWidth(insertedCol, COLUMN_WIDTHS[newHeader] || 220);
+    return true;
+  }
+
+  // Fallback: append at the end if anchor was manually removed
+  const nextCol = sheet.getLastColumn() + 1;
+  styleHeaderCell_(sheet.getRange(1, nextCol), newHeader);
+  sheet.setColumnWidth(nextCol, COLUMN_WIDTHS[newHeader] || 220);
+  return true;
+}
+
+/**
+ * Ensures the target sheet exists with all headers and clean formatting.
+ * Returns { sheet, colMap }.
  */
 function getOrCreateSheet_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -157,29 +265,8 @@ function getOrCreateSheet_() {
     sheet = ss.insertSheet(SHEET_NAME);
   }
 
-  const widths = [
-    170, // A: Timestamp (IST)
-    200, // B: Name of Educator
-    240, // C: School Name
-    220, // D: Personal Email ID
-    165, // E: Contact Number
-    200, // F: Grades Taught
-    110, // G: Consent Given
-    120, // H: Completed CPDs Count
-    230, // I: Completed CPD Sessions
-    260, // J: S1 CPD 1 Link
-    260, // K: S1 CPD 2 Link
-    260, // L: S1 CPD 3 Link
-    260, // M: S2 CPD 1 Link
-    260, // N: S2 CPD 2 Link
-    280, // O: Best Practices (Optional)
-    240, // P: Gallery Link (Optional)
-    165, // Q: Certificate Downloaded
-    250  // R: Downloaded CPD Certificates
-  ];
-
   if (sheet.getLastRow() === 0) {
-    sheet.appendRow(HEADERS);
+    sheet.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]);
     const headerRange = sheet.getRange(1, 1, 1, HEADERS.length);
     headerRange
       .setFontWeight("bold")
@@ -191,52 +278,60 @@ function getOrCreateSheet_() {
     sheet.setFrozenRows(1);
     sheet.setRowHeight(1, 34);
 
-    widths.forEach(function (w, idx) {
-      sheet.setColumnWidth(idx + 1, w);
+    HEADERS.forEach(function (h, idx) {
+      sheet.setColumnWidth(idx + 1, COLUMN_WIDTHS[h] || 200);
     });
 
-    sheet.getRange(2, CONTACT_COL, Math.max(sheet.getMaxRows() - 1, 999), 1).setNumberFormat("@");
-    ensureDownloadConditionalFormatting_(sheet);
-  } else {
-    // Safely migrate an existing 17-column sheet by inserting "Contact Number" at Column E
-    const existingHeaders = sheet
-      .getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1))
-      .getValues()[0]
-      .map(function (h) {
-        return String(h || "").trim();
-      });
-
-    if (existingHeaders.indexOf("Contact Number") === -1) {
-      sheet.insertColumnAfter(CONTACT_COL - 1);
-      styleHeaderCell_(sheet.getRange(1, CONTACT_COL), "Contact Number");
-      sheet.setColumnWidth(CONTACT_COL, widths[CONTACT_COL - 1]);
-      sheet.getRange(2, CONTACT_COL, Math.max(sheet.getMaxRows() - 1, 999), 1).setNumberFormat("@");
-      ensureDownloadConditionalFormatting_(sheet);
-    }
-
-    // Add any missing trailing headers if sheet has fewer columns than expected
-    if (sheet.getLastColumn() < HEADERS.length) {
-      for (var col = sheet.getLastColumn() + 1; col <= HEADERS.length; col++) {
-        styleHeaderCell_(sheet.getRange(1, col), HEADERS[col - 1]);
-        sheet.setColumnWidth(col, widths[col - 1] || 200);
-      }
-      ensureDownloadConditionalFormatting_(sheet);
-    }
+    const freshMap = getColumnMap_(sheet);
+    ensureDownloadConditionalFormatting_(sheet, freshMap["Certificate Downloaded"]);
+    return { sheet: sheet, colMap: freshMap };
   }
 
-  return sheet;
+  // Safe incremental migration for existing sheets (zero data loss)
+  var migrated = false;
+  if (ensureColumnAfter_(sheet, "Personal Email ID", "Contact Number")) {
+    migrated = true;
+  }
+  if (ensureColumnAfter_(sheet, "S2 CPD 2 Link (SEL 2.0 & AI)", "S2 CPD 3 Link (AI Foundations & Student Spaces)")) {
+    migrated = true;
+  }
+  if (ensureColumnAfter_(sheet, "S2 CPD 3 Link (AI Foundations & Student Spaces)", "Feedback")) {
+    migrated = true;
+  }
+
+  // Ensure any remaining missing standard headers exist at the end
+  var colMap = getColumnMap_(sheet);
+  HEADERS.forEach(function (h) {
+    if (!colMap[h]) {
+      const nextCol = sheet.getLastColumn() + 1;
+      styleHeaderCell_(sheet.getRange(1, nextCol), h);
+      sheet.setColumnWidth(nextCol, COLUMN_WIDTHS[h] || 200);
+      migrated = true;
+      colMap = getColumnMap_(sheet);
+    }
+  });
+
+  if (migrated) {
+    ensureDownloadConditionalFormatting_(sheet, colMap["Certificate Downloaded"]);
+  }
+
+  return { sheet: sheet, colMap: colMap };
 }
 
 /**
  * Health check endpoint — open Web App URL in a browser to verify deployment.
  */
 function doGet() {
+  const ctx = getOrCreateSheet_();
+  const nextRow = getNextEmptyRow_(ctx.sheet, ctx.colMap);
   return ContentService.createTextOutput(
     JSON.stringify({
       status: "ok",
       service: "CPD Certificate Portal Response Logger",
       sheet: SHEET_NAME,
-      columns: HEADERS.length,
+      columns: Object.keys(ctx.colMap).length,
+      nextEmptyRow: nextRow,
+      hasActiveFilter: Boolean(ctx.sheet.getFilter()),
       timestamp: Utilities.formatDate(new Date(), TIMEZONE, "dd-MM-yyyy hh:mm:ss a")
     })
   ).setMimeType(ContentService.MimeType.JSON);
@@ -244,16 +339,16 @@ function doGet() {
 
 /**
  * Handles two actions from the portal:
- *  - "submit" (default): Appends a new timestamped row (including Contact Number) with
- *                        Certificate Downloaded = "NO" (Yellow)
+ *  - "submit" (default): Atomically writes a complete new row (including Contact Number
+ *                        as plain text) to the exact next empty row.
  *  - "downloaded": Finds the teacher's latest matching row (by Email + Name), sets
  *                  Certificate Downloaded = "YES" (Green), and records which exact CPD
- *                  certificate(s) were downloaded in "Downloaded CPD Certificates".
+ *                  certificate(s) were downloaded.
  */
 function doPost(e) {
   const lock = LockService.getScriptLock();
   try {
-    lock.waitLock(15000);
+    lock.waitLock(20000);
 
     var data = {};
     if (e && e.postData && e.postData.contents) {
@@ -266,32 +361,46 @@ function doPost(e) {
       data = e.parameter;
     }
 
-    const sheet = getOrCreateSheet_();
+    const ctx = getOrCreateSheet_();
+    const sheet = ctx.sheet;
+    const colMap = ctx.colMap;
     const action = String(data.action || "submit").toLowerCase();
 
-    // Update latest matching row when teacher clicks Download Certificate or Download All
+    const nameCol = colMap["Name of Educator"] || 2;
+    const emailCol = colMap["Personal Email ID"] || 4;
+    const contactCol = colMap["Contact Number"] || 5;
+    const statusCol = colMap["Certificate Downloaded"];
+    const listCol = colMap["Downloaded CPD Certificates"];
+
+    // Action 1: Mark teacher's latest submission row as Certificate Downloaded = YES
     if (action === "downloaded") {
       const targetEmail = String(data.email || "").trim().toLowerCase();
       const targetName = String(data.name || "").trim().toLowerCase();
       const lastRow = sheet.getLastRow();
 
       if (lastRow >= 2 && (targetEmail || targetName)) {
-        const rows = sheet.getRange(2, 2, lastRow - 1, 3).getValues(); // Cols B (Name), C (School), D (Email)
+        const readWidth = Math.max(nameCol, emailCol);
+        const rows = sheet.getRange(2, 1, lastRow - 1, readWidth).getValues();
+
         for (var i = rows.length - 1; i >= 0; i--) {
-          const rowName = String(rows[i][0] || "").trim().toLowerCase();
-          const rowEmail = String(rows[i][2] || "").trim().toLowerCase();
+          const rowName = String(rows[i][nameCol - 1] || "").trim().toLowerCase();
+          const rowEmail = String(rows[i][emailCol - 1] || "").trim().toLowerCase();
           const emailMatch = targetEmail && rowEmail === targetEmail;
           const nameMatch = targetName && rowName === targetName;
 
           if ((targetEmail && targetName && emailMatch && nameMatch) || (!targetName && emailMatch) || (!targetEmail && nameMatch)) {
             const matchedRowNum = i + 2;
-            const statusCell = sheet.getRange(matchedRowNum, DOWNLOAD_STATUS_COL);
-            const listCell = sheet.getRange(matchedRowNum, DOWNLOAD_LIST_COL);
+            var merged = "";
+            if (statusCol) {
+              styleDownloadStatusCell_(sheet.getRange(matchedRowNum, statusCol), true);
+            }
+            if (listCol) {
+              const listCell = sheet.getRange(matchedRowNum, listCol);
+              merged = mergeDownloadedList_(listCell.getValue(), data.downloadedCpds);
+              listCell.setValue(merged).setVerticalAlignment("middle").setWrap(true);
+            }
 
-            styleDownloadStatusCell_(statusCell, true);
-            const merged = mergeDownloadedList_(listCell.getValue(), data.downloadedCpds);
-            listCell.setValue(merged).setVerticalAlignment("middle").setWrap(true);
-
+            SpreadsheetApp.flush();
             return ContentService.createTextOutput(
               JSON.stringify({
                 status: "updated",
@@ -312,7 +421,7 @@ function doPost(e) {
       ).setMimeType(ContentService.MimeType.JSON);
     }
 
-    // Default action: "submit" — append new timestamped row with Certificate Downloaded = "NO" (Yellow)
+    // Action 2 (default): "submit" — atomically write a brand-new row at exact next empty row
     const timestamp = Utilities.formatDate(new Date(), TIMEZONE, "dd-MM-yyyy hh:mm:ss a");
     const links = data.links || {};
     const contactValue = String(data.contact || data.phone || "").trim();
@@ -328,31 +437,58 @@ function doPost(e) {
     const isDownloaded = Boolean(data.certificateDownloaded);
     const downloadedList = mergeDownloadedList_("", data.downloadedCpds);
 
-    const row = [
-      timestamp,
-      String(data.name || "").trim(),
-      String(data.school || "").trim(),
-      String(data.email || "").trim(),
-      "", // Contact Number written right below as plain text so "+91..." never triggers formula parsing
-      gradesValue,
-      data.consent ? "Yes" : "No",
-      Number(data.completedCount || 0),
-      completedList,
-      String(links["s1-cpd1"] || data.s1Cpd1Link || "").trim(),
-      String(links["s1-cpd2"] || data.s1Cpd2Link || "").trim(),
-      String(links["s1-cpd3"] || data.s1Cpd3Link || "").trim(),
-      String(links["s2-cpd1"] || data.s2Cpd1Link || "").trim(),
-      String(links["s2-cpd2"] || data.s2Cpd2Link || "").trim(),
-      String(data.bestPractices || "").trim(),
-      String(data.gallery || "").trim(),
-      isDownloaded ? "YES" : "NO",
-      downloadedList
-    ];
+    const targetRowNum = getNextEmptyRow_(sheet, colMap);
+    if (targetRowNum > sheet.getMaxRows()) {
+      sheet.insertRowsAfter(sheet.getMaxRows(), 100);
+    }
 
-    sheet.appendRow(row);
-    const newRowNum = sheet.getLastRow();
-    sheet.getRange(newRowNum, CONTACT_COL).setNumberFormat("@").setValue(contactValue);
-    styleDownloadStatusCell_(sheet.getRange(newRowNum, DOWNLOAD_STATUS_COL), isDownloaded);
+    const totalCols = Math.max(sheet.getLastColumn(), HEADERS.length);
+    const rowValues = new Array(totalCols).fill("");
+
+    function setByHeader(headerName, value) {
+      const col = colMap[headerName];
+      if (col && col <= totalCols) {
+        rowValues[col - 1] = value;
+      }
+    }
+
+    setByHeader("Timestamp (IST)", timestamp);
+    setByHeader("Name of Educator", String(data.name || "").trim());
+    setByHeader("School Name", String(data.school || "").trim());
+    setByHeader("Personal Email ID", String(data.email || "").trim());
+    setByHeader("Contact Number", contactValue);
+    setByHeader("Grades Taught", gradesValue);
+    setByHeader("Consent Given", data.consent ? "Yes" : "No");
+    setByHeader("Completed CPDs Count", Number(data.completedCount || 0));
+    setByHeader("Completed CPD Sessions", completedList);
+    setByHeader("S1 CPD 1 Link (NEP 2020 & SDGs)", String(links["s1-cpd1"] || data.s1Cpd1Link || "").trim());
+    setByHeader("S1 CPD 2 Link (Classroom Planning)", String(links["s1-cpd2"] || data.s1Cpd2Link || "").trim());
+    setByHeader("S1 CPD 3 Link (Socio-Emotional Learning)", String(links["s1-cpd3"] || data.s1Cpd3Link || "").trim());
+    setByHeader("S2 CPD 1 Link (Creative Thinking & AI)", String(links["s2-cpd1"] || data.s2Cpd1Link || "").trim());
+    setByHeader("S2 CPD 2 Link (SEL 2.0 & AI)", String(links["s2-cpd2"] || data.s2Cpd2Link || "").trim());
+    setByHeader("S2 CPD 3 Link (AI Foundations & Student Spaces)", String(links["s2-cpd3"] || data.s2Cpd3Link || "").trim());
+    setByHeader("Feedback", String(data.feedback || "").trim());
+    setByHeader("Best Practices (Optional)", String(data.bestPractices || "").trim());
+    setByHeader("Gallery Link (Optional)", String(data.gallery || "").trim());
+    setByHeader("Certificate Downloaded", isDownloaded ? "YES" : "NO");
+    setByHeader("Downloaded CPD Certificates", downloadedList);
+
+    // Pre-format ONLY targetRowNum's Contact Number cell as plain text BEFORE writing
+    // so "+91..." or leading 0 never turns into a formula error, and NEVER touches any other row!
+    if (contactCol) {
+      sheet.getRange(targetRowNum, contactCol).setNumberFormat("@");
+    }
+
+    // Write the entire submission row atomically in a single operation
+    sheet.getRange(targetRowNum, 1, 1, totalCols).setValues([rowValues]);
+
+    // Style the Certificate Downloaded cell on that exact same targetRowNum
+    if (statusCol) {
+      styleDownloadStatusCell_(sheet.getRange(targetRowNum, statusCol), isDownloaded);
+    }
+
+    // Commit immediately before releasing lock so consecutive submissions always see targetRowNum
+    SpreadsheetApp.flush();
 
     return ContentService.createTextOutput(
       JSON.stringify({
@@ -361,7 +497,7 @@ function doPost(e) {
         contact: contactValue,
         certificateDownloaded: isDownloaded ? "YES" : "NO",
         downloadedCpds: downloadedList,
-        rowNumber: newRowNum
+        rowNumber: targetRowNum
       })
     ).setMimeType(ContentService.MimeType.JSON);
   } catch (err) {

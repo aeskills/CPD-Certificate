@@ -189,6 +189,31 @@ const CPD_MODULES = [
     skills: ["SEL 2.0", "Digital Wellness", "Digital Creativity & AI", "Student Agency"],
     tutorialUrl: "https://www.youtube.com/watch?v=yo18LrVT1jk",
     templateUrl: "https://new.express.adobe.com/publishedV2/urn:aaid:sc:AP:4d6b39cc-f800-5eac-bd10-725b49a2c0f4?bloomOrigin=comicstrip&pageId=f866c426-ffb1-4817-af8e-dde6ca510d9a&category=search"
+  },
+  {
+    id: "s2-cpd3",
+    index: 6,
+    series: 2,
+    cpdNumber: 3,
+    badge: "SERIES 2 • CPD 3",
+    shortLabel: "Series 2 CPD 3",
+    prefixLabel: "SERIES 2 CPD 3",
+    fileTag: "S2_CPD3",
+    shieldLabel: "CPD-3",
+    duration: "2.0 Hours",
+    title: "AI Foundations for Teachers — Responsible and Creative Use of Generative AI with Adobe Express",
+    certHeaderLine: "2.0 Hours | AI Foundations for Teachers — Responsible and Creative Use of Generative AI with Adobe Express",
+    certDescriptionHtml:
+      "for successfully completing <strong>Chapter 3 of the Adobe Creative Educator (Series 2), a 2.0 hour</strong> continuous professional development session on AI foundations and the responsible, creative use of generative AI using Adobe Express. This certificate acknowledges the educator's commitment to creative teaching and student empowerment, alignment with NEP 2020 and the UN Sustainable Development Goals (SDG)",
+    skills: ["AI Foundations", "Responsible AI", "Generative AI", "Student Spaces"],
+    tutorialUrl: "",
+    thumbnailUrl: "assets/s2_cpd3_thumbnail.svg",
+    templateUrl: "https://acrobat.adobe.com/studentspaces/home",
+    templateBtnLabel: "Open Student Spaces Template",
+    linkLabel: "Student Spaces Link",
+    linkPlaceholder: "https://acrobat.adobe.com/...",
+    allowedLinkPrefixes: ["https://acrobat.adobe.com/"],
+    invalidLinkMessage: "Not a valid Adobe Acrobat link (must start with https://acrobat.adobe.com/)"
   }
 ];
 
@@ -229,7 +254,7 @@ const inputSchool = document.getElementById("school");
 const inputEmail = document.getElementById("email");
 const inputContact = document.getElementById("contact");
 const inputConsent = document.getElementById("consent");
-const inputBestPractices = document.getElementById("best-practices");
+const inputFeedback = document.getElementById("feedback");
 const gradesList = document.getElementById("grades-list");
 const gradesAll = document.getElementById("grades-all");
 
@@ -332,6 +357,7 @@ function notifyCertificatesDownloaded(certList) {
     action: "downloaded",
     name: ref.name,
     email: ref.email,
+    contact: ref.contact || "",
     downloadedCpds: newlyDownloaded.map((c) => c.mod.prefixLabel)
   });
 }
@@ -388,7 +414,7 @@ function buildTemplateButton(mod) {
         <path d="M9 21V9"></path>
       </svg>
     </span>
-    <span class="template-btn-label">Open Sample Remixable Template</span>
+    <span class="template-btn-label">${mod.templateBtnLabel || "Open Sample Remixable Template"}</span>
     <svg class="template-btn-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <line x1="7" y1="17" x2="17" y2="7"></line>
       <polyline points="7 7 17 7 17 17"></polyline>
@@ -408,8 +434,10 @@ function buildTemplateButton(mod) {
 function buildTutorialThumbPanel(mod) {
   const hasUrl = Boolean(mod.tutorialUrl && mod.tutorialUrl.trim() && mod.tutorialUrl.trim() !== "#");
   const ytId = getYouTubeVideoId(mod.tutorialUrl);
+  const customThumb = mod.thumbnailUrl ? mod.thumbnailUrl.trim() : "";
   const maxResThumb = ytId ? `https://img.youtube.com/vi/${ytId}/maxresdefault.jpg` : "";
   const hqThumb = ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : "";
+  const thumbSrc = maxResThumb || customThumb;
 
   const panel = document.createElement("a");
   panel.className = "cpd-tutorial-panel";
@@ -431,11 +459,15 @@ function buildTutorialThumbPanel(mod) {
       <span class="tutorial-duration-pill">${mod.duration}</span>
     </div>
 
-    <div class="cpd-yt-thumb-wrap">
+    <div class="cpd-yt-thumb-wrap${!thumbSrc ? " is-coming-soon" : ""}">
       ${
-        ytId
-          ? `<img class="cpd-yt-thumb-img" src="${maxResThumb}" alt="${mod.shortLabel} YouTube video tutorial thumbnail" loading="lazy" />`
-          : `<div class="cpd-yt-thumb-fallback">Video Tutorial</div>`
+        thumbSrc
+          ? `<img class="cpd-yt-thumb-img" src="${thumbSrc}" alt="${mod.shortLabel} video tutorial thumbnail" loading="lazy" />`
+          : `<div class="cpd-yt-thumb-fallback" aria-label="${mod.shortLabel} tutorial video thumbnail">
+              <span class="cpd-yt-fallback-badge">${mod.badge}</span>
+              <span class="cpd-yt-fallback-title">${mod.title}</span>
+              <span class="cpd-yt-fallback-sub">Tutorial Video Coming Soon</span>
+            </div>`
       }
       <div class="cpd-yt-thumb-scrim" aria-hidden="true"></div>
       <span class="cpd-yt-play-btn" aria-hidden="true">
@@ -443,7 +475,7 @@ function buildTutorialThumbPanel(mod) {
           <polygon points="7 4 21 12 7 20 7 4"></polygon>
         </svg>
       </span>
-      <span class="cpd-yt-corner-tag" aria-hidden="true">YouTube &#8599;</span>
+      <span class="cpd-yt-corner-tag" aria-hidden="true">${ytId ? "YouTube &#8599;" : "Coming Soon"}</span>
     </div>
 
     <div class="cpd-tutorial-cta-bar">
@@ -451,7 +483,7 @@ function buildTutorialThumbPanel(mod) {
         <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <polygon points="6 4 20 12 6 20 6 4"></polygon>
         </svg>
-        <span>Watch Video Tutorial</span>
+        <span>${hasUrl ? "Watch Video Tutorial" : "Tutorial Video Coming Soon"}</span>
       </span>
       <svg class="cpd-tutorial-cta-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <line x1="7" y1="17" x2="17" y2="7"></line>
@@ -572,7 +604,7 @@ function renderCpdModules() {
           <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
         </svg>
       </span>
-      <span>Paste Your ${mod.shortLabel} Adobe Express Link <span class="optional">(Paste if completed)</span></span>
+      <span>Paste Your ${mod.shortLabel} ${mod.linkLabel || "Adobe Express Link"} <span class="optional">(Paste if completed)</span></span>
     `;
 
     const rowEl = document.createElement("div");
@@ -583,7 +615,7 @@ function renderCpdModules() {
     inputEl.id = `link-${mod.id}`;
     inputEl.className = "input cpd-link-input";
     inputEl.inputMode = "url";
-    inputEl.placeholder = "https://new.express.adobe.com/... or https://go.adobe.com/...";
+    inputEl.placeholder = mod.linkPlaceholder || "https://new.express.adobe.com/... or https://go.adobe.com/...";
     inputEl.value = submittedModuleLinks[mod.id] || "";
     inputEl.setAttribute("aria-describedby", `error-${mod.id}`);
 
@@ -671,12 +703,12 @@ function handleModuleLinkSubmit(mod, inputEl, submitForm, errorEl, statusEl) {
     return;
   }
 
-  if (!isValidAdobeExpressUrl(val)) {
+  if (!isValidModuleLink(mod, val)) {
     delete submittedModuleLinks[mod.id];
     if (statusEl) statusEl.hidden = true;
     updateCertReadyBanner();
     submitForm.classList.add("is-invalid");
-    errorEl.textContent = "Not a valid Adobe link";
+    errorEl.textContent = mod.invalidLinkMessage || "Not a valid Adobe link";
     inputEl.focus();
     return;
   }
@@ -695,8 +727,8 @@ function handleModuleLinkSubmit(mod, inputEl, submitForm, errorEl, statusEl) {
 }
 
 function handleGetCertificateClick() {
-  // 1. Scan all 5 CPD inputs in order: empty inputs are completely optional;
-  //    any non-empty input must start with an official Adobe prefix
+  // 1. Scan all CPD inputs in order: empty inputs are completely optional;
+  //    any non-empty input must match that module's allowed Adobe link prefix
   const readyModules = [];
   for (const mod of CPD_MODULES) {
     const inputEl = document.getElementById(`link-${mod.id}`);
@@ -716,15 +748,16 @@ function handleGetCertificateClick() {
       continue;
     }
 
-    if (!isValidAdobeExpressUrl(val)) {
+    if (!isValidModuleLink(mod, val)) {
       delete submittedModuleLinks[mod.id];
       if (statusEl) statusEl.hidden = true;
       if (submitForm) submitForm.classList.add("is-invalid");
-      if (errorEl) errorEl.textContent = "Not a valid Adobe link";
+      const errMsg = mod.invalidLinkMessage || "Not a valid Adobe link";
+      if (errorEl) errorEl.textContent = errMsg;
       inputEl.scrollIntoView({ behavior: "smooth", block: "center" });
       inputEl.focus({ preventScroll: true });
       updateCertReadyBanner();
-      showToast(`Not a valid Adobe link in ${mod.shortLabel}.`);
+      showToast(`${errMsg} in ${mod.shortLabel}.`);
       return;
     }
 
@@ -755,16 +788,28 @@ function handleGetCertificateClick() {
     return;
   }
 
-  // 3. Trim & validate Teacher Details
+  // 3. Trim & validate Teacher Details + required Feedback
   inputName.value = inputName.value.trim();
   inputSchool.value = inputSchool.value.trim();
   inputEmail.value = inputEmail.value.trim();
   if (inputContact) {
     inputContact.value = inputContact.value.trim();
   }
+  if (inputFeedback) {
+    inputFeedback.value = inputFeedback.value.trim();
+  }
 
   if (!validateEducatorDetails()) {
     showToast("Please complete your Teacher Details above before generating your certificate.");
+    return;
+  }
+
+  if (!validateField("feedback")) {
+    if (inputFeedback) {
+      inputFeedback.scrollIntoView({ behavior: "smooth", block: "center" });
+      inputFeedback.focus({ preventScroll: true });
+    }
+    showToast("Please share your feedback before generating your certificate.");
     return;
   }
 
@@ -774,7 +819,7 @@ function handleGetCertificateClick() {
   const teacherGrades = getSelectedGrades();
   const teacherEmail = inputEmail.value;
   const teacherContact = inputContact ? inputContact.value : "";
-  const teacherBestPractices = inputBestPractices ? inputBestPractices.value.trim() : "";
+  const teacherFeedback = inputFeedback ? inputFeedback.value.trim() : "";
 
   earnedCertificates = readyModules.map(({ mod, link }) => ({
     moduleId: mod.id,
@@ -790,7 +835,7 @@ function handleGetCertificateClick() {
     email: teacherEmail,
     contact: teacherContact,
     adobe: link,
-    bestPractices: teacherBestPractices,
+    feedback: teacherFeedback,
     certEl: null,
     stageEl: null,
     scalerEl: null,
@@ -814,7 +859,8 @@ function handleGetCertificateClick() {
     completedCount: readyModules.length,
     completedCpds: readyModules.map(({ mod }) => mod.prefixLabel),
     links: linksMap,
-    bestPractices: teacherBestPractices,
+    feedback: teacherFeedback,
+    bestPractices: "",
     gallery: ""
   });
 
@@ -890,6 +936,9 @@ function init() {
   if (inputConsent) {
     inputConsent.addEventListener("change", () => validateField("consent"));
   }
+  if (inputFeedback) {
+    inputFeedback.addEventListener("blur", () => validateField("feedback"));
+  }
 
   // Clear errors on input
   inputName.addEventListener("input", () => clearFieldError("name"));
@@ -897,6 +946,9 @@ function init() {
   inputEmail.addEventListener("input", () => clearFieldError("email"));
   if (inputContact) {
     inputContact.addEventListener("input", () => clearFieldError("contact"));
+  }
+  if (inputFeedback) {
+    inputFeedback.addEventListener("input", () => clearFieldError("feedback"));
   }
 
   // Final highlighted Get Certificate button at the end of the page
@@ -1142,15 +1194,10 @@ function getSelectedGrades() {
  * - https://express.adobe.com/...
  * - https://go.adobe.com/...
  */
-function isValidAdobeExpressUrl(urlString) {
+function isValidUrlWithPrefixes(urlString, allowedPrefixes) {
   const trimmed = (urlString || "").trim();
-  const allowedPrefixes = [
-    "https://new.express.adobe.com/",
-    "https://express.adobe.com/",
-    "https://go.adobe.com/"
-  ];
   const lower = trimmed.toLowerCase();
-  const matchedPrefix = allowedPrefixes.find((prefix) => lower.startsWith(prefix));
+  const matchedPrefix = allowedPrefixes.find((prefix) => lower.startsWith(prefix.toLowerCase()));
   if (!matchedPrefix) {
     return false;
   }
@@ -1167,6 +1214,21 @@ function isValidAdobeExpressUrl(urlString) {
   } catch (e) {
     return false;
   }
+}
+
+function isValidAdobeExpressUrl(urlString) {
+  return isValidUrlWithPrefixes(urlString, [
+    "https://new.express.adobe.com/",
+    "https://express.adobe.com/",
+    "https://go.adobe.com/"
+  ]);
+}
+
+function isValidModuleLink(mod, urlString) {
+  if (mod && Array.isArray(mod.allowedLinkPrefixes) && mod.allowedLinkPrefixes.length > 0) {
+    return isValidUrlWithPrefixes(urlString, mod.allowedLinkPrefixes);
+  }
+  return isValidAdobeExpressUrl(urlString);
 }
 
 function isValidHttpUrl(urlString) {
@@ -1278,6 +1340,15 @@ function validateField(fieldName) {
         return false;
       }
       clearFieldError("consent");
+      return true;
+    }
+    case "feedback": {
+      const val = inputFeedback ? inputFeedback.value.trim() : "";
+      if (!val) {
+        setFieldError("feedback", "Please share your feedback before generating your certificate.");
+        return false;
+      }
+      clearFieldError("feedback");
       return true;
     }
     default:
